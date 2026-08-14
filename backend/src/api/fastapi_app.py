@@ -81,21 +81,6 @@ class UpdateAISettingsRequest(BaseModel):
     provider_keys: Dict[str, str] = {}
 
 
-class RunSummary(BaseModel):
-  run_id: str
-  project_name: str
-  status: str
-  progress: float
-  created_at: Optional[str] = None
-  updated_at: Optional[str] = None
-  total_files: int = 0
-  doc_count: int = 0
-
-
-class RunListResponse(BaseModel):
-  runs: List[RunSummary]
-
-
 @app.get("/api/v1/health")
 def health_check():
     return {"status": "ok", "service": "QET FastAPI Runtime Layer"}
@@ -128,40 +113,6 @@ def _build_ai_settings_response() -> AISettingsResponse:
     )
 
 
-def _list_run_summaries() -> List[RunSummary]:
-    uploads_dir = Path("uploads")
-    if not uploads_dir.exists():
-        return []
-
-    summaries: List[RunSummary] = []
-    for run_dir in uploads_dir.iterdir():
-        if not run_dir.is_dir():
-            continue
-        state = load_run_state(run_dir.name)
-        if not state:
-            continue
-        stage_timestamps = state.stage_timestamps or {}
-        manifest = state.intake_manifest
-        updated_at = None
-        if stage_timestamps:
-            updated_at = max(stage_timestamps.values())
-        summaries.append(
-            RunSummary(
-                run_id=state.run_id,
-                project_name=state.project_name,
-                status=state.status,
-                progress=state.progress,
-                created_at=stage_timestamps.get("created_at"),
-                updated_at=updated_at,
-                total_files=manifest.total_files if manifest else 0,
-                doc_count=len(manifest.doc_files) if manifest and manifest.doc_files else 0,
-            )
-        )
-
-    summaries.sort(key=lambda item: item.updated_at or item.created_at or "", reverse=True)
-    return summaries
-
-
 @app.get("/api/v1/ai/settings", response_model=AISettingsResponse)
 def get_ai_settings():
     return _build_ai_settings_response()
@@ -190,11 +141,6 @@ def create_run(req: Optional[CreateRunRequest] = None):
     project_name = req.project_name if req else "CFA Digital Journey"
     state = create_run_state(project_name=project_name)
     return CreateRunResponse(run_id=state.run_id, state=state)
-
-
-@app.get("/api/v1/runs", response_model=RunListResponse)
-def list_runs():
-  return RunListResponse(runs=_list_run_summaries())
 
 
 @app.post("/api/v1/runs/{run_id}/documents", response_model=DocumentUploadResponse)
